@@ -32,6 +32,9 @@ typedef struct {
 
 static char *endpoints[4];
 static int firmware_mode[4];
+static int write_enabled[4];
+static char write_name[4][16][16];
+static int write_failed[4][16];
 static int curl_started;
 static netbuf_t channels[4][16];
 
@@ -339,6 +342,15 @@ done:
     return result;
 }
 
+int petdiskmax_write_enable(const char *unused, void *param)
+{
+    unsigned int unit = vice_ptr_to_uint(param);
+    (void)unused;
+    if (unit < 8 || unit > 11) return -1;
+    write_enabled[unit-8] = 1;
+    return 0;
+}
+
 int petdiskmax_enabled(unsigned int unit)
 {
     return unit >= 8 && unit <= 11 && endpoints[unit - 8] != NULL;
@@ -351,6 +363,8 @@ int petdiskmax_open(vdrive_t *v, const uint8_t *name, unsigned int length, unsig
     unsigned int i;
     int rc;
     clear(b);
+    write_name[v->unit-8][sec][0] = 0;
+    write_failed[v->unit-8][sec] = 0;
     if (sec == 15 && !length) {
         return SERIAL_OK;
     }
@@ -374,6 +388,19 @@ int petdiskmax_open(vdrive_t *v, const uint8_t *name, unsigned int length, unsig
         }
     }
     ascii[length] = 0;
+    if (firmware_mode[v->unit-8] && write_enabled[v->unit-8] && sec >= 2 && sec < 15) {
+        char *comma = strchr(ascii, ',');
+        if (comma && (!strcmp(comma, ",S,W") || !strcmp(comma, ",W"))) {
+            *comma = 0;
+            if (*ascii && strlen(ascii) <= 15 &&
+                strspn(ascii, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == strlen(ascii)) {
+                strcpy(write_name[v->unit-8][sec], ascii);
+                return SERIAL_OK;
+            }
+        }
+        fsdevice_error(v, CBMDOS_IPE_WRITE_PROTECT_ON);
+        return SERIAL_ERROR;
+    }
     if (firmware_mode[v->unit - 8]) {
         const uint8_t *bytes = NULL;
         size_t size = 0;
@@ -413,16 +440,29 @@ int petdiskmax_read(vdrive_t *v, uint8_t *data, unsigned int sec)
 
 int petdiskmax_write(vdrive_t *v, uint8_t data, unsigned int sec)
 {
-    (void)data;
-    (void)sec;
+    unsigned int u = v->unit - 8;
+    if (write_name[u][sec][0] && !write_failed[u][sec]) {
+        if (!append(&channels[u][sec], &data, 1, NET_LIMIT)) return SERIAL_OK;
+        write_failed[u][sec] = 1;
+    }
     fsdevice_error(v, CBMDOS_IPE_WRITE_PROTECT_ON);
     return SERIAL_ERROR;
 }
 
 int petdiskmax_close(vdrive_t *v, unsigned int sec)
 {
-    clear(&channels[v->unit - 8][sec]);
-    return SERIAL_OK;
+    unsigned int u = v->unit - 8;
+    netbuf_t *b = &channels[u][sec];
+    int rc = 0;
+    if (write_name[u][sec][0]) {
+        rc = write_failed[u][sec] || !b->size ||
+            petdiskfw_write(v->unit, endpoints[u], write_name[u][sec], b->data, b->size, sec);
+        write_name[u][sec][0] = 0;
+        write_failed[u][sec] = 0;
+        fsdevice_error(v, rc ? CBMDOS_IPE_WRITE_ERROR_VER : CBMDOS_IPE_OK);
+    }
+    clear(b);
+    return rc ? SERIAL_ERROR : SERIAL_OK;
 }
 
 void petdiskmax_shutdown(void)
@@ -441,6 +481,7 @@ void petdiskmax_shutdown(void)
     }
 }
 #else
+int petdiskmax_write_enable(const char *u, void *p) { (void)u; (void)p; return -1; }
 int petdiskmax_configure(const char *url, void *unit) { (void)url; (void)unit; return -1; }
 int petdiskmax_fw_configure(const char *url, void *unit) { (void)url; (void)unit; return -1; }
 int petdiskmax_config_file(const char *path, void *unused) { (void)path; (void)unused; return -1; }

@@ -11,6 +11,8 @@ int petdiskfw_parse_config_line(const char *line, char *key, char *value);
 /* Runs one LOAD transaction through the pinned firmware's state machine. */
 int petdiskfw_load(unsigned int unit, const char *endpoint, const char *name,
                    const uint8_t **data, size_t *size);
+int petdiskfw_write(unsigned int unit, const char *endpoint, const char *name,
+                    const uint8_t *input, size_t size, unsigned int sec);
 #ifdef __cplusplus
 }
 #endif

@@ -32,6 +32,8 @@ if [[ -f README-PETDISK-MAX.md ]]; then
         mkdir -p "$out/petdisk-firmware"
         printf '10,89.40.31.51/cgi-bin/pet40/petdisk-max/conference.cgi\r\n' > "$out/PETDISK.CFG"
         cp vice/src/fsdevice/petdisk-firmware/{LICENSE,UPSTREAM.txt} "$out/petdisk-firmware/"
+        printf '8,SD0\r\n9,89.40.31.51/cgi-bin/pet40/petdisk-max/santa-write.cgi\r\n10,89.40.31.51/cgi-bin/pet40/petdisk-max/conference.cgi\r\n11,89.40.31.51/cgi-bin/pet40/petdisk-max/pilot.cgi\r\nssid,YOUR_WIFI_NETWORK\r\npassword,YOUR_WIFI_PASSWORD\r\n' > "$out/PETDISK-WRITE.CFG"
+        printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" xpet.exe -default -model 4032 -directory "." -logfile PETSGI-SANTA-WRITE.log -petdiskmaxcfg PETDISK-WRITE.CFG -petdiskmaxwrite9\r\n' > "$out/PETSGI-SANTA-WRITE.bat"
         printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" xpet.exe -default -model 4032 -directory "." -logfile PETSGI-FIRMWARE.log -petdiskmaxcfg PETDISK.CFG\r\n' > "$out/PETSGI-FIRMWARE.bat"
         printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" xpet.exe -default -model 4032 -directory "." -logfile BITFIXER-FIRMWARE.log -petdiskmaxfw10 http://bitfixer.com/pd/petdisk.php\r\n' > "$out/BITFIXER-FIRMWARE.bat"
     fi

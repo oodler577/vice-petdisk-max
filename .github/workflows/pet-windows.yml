@@ -1,7 +1,7 @@
 name: PET Windows x64
 on:
   push:
-    branches: [petdisk-max]
+    branches: [petdisk-max, petdisk-max-writes]
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,3 +68,30 @@ jobs:
       - name: Download link
         shell: bash
         run: echo "[Portable Windows build](${{steps.upload.outputs.artifact-url}})" >> "$GITHUB_STEP_SUMMARY"
+
+  release-write-beta:
+    if: github.ref == 'refs/heads/petdisk-max-writes'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: VICE-PETdisk-MAX-win64
+          path: bundle
+      - name: Package verified artifact
+        run: |
+          set -euxo pipefail
+          grep -Fx "commit=$GITHUB_SHA" bundle/BUILD.txt
+          test -f bundle/PETSGI-SANTA-WRITE.bat
+          (cd bundle && sha256sum -c SHA256SUMS.txt)
+          (cd bundle && zip -qr ../VICE-PETdisk-MAX-win64.zip .)
+          sha256sum VICE-PETdisk-MAX-win64.zip > VICE-PETdisk-MAX-win64.zip.sha256
+      - name: Publish write beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          gh release create petdisk-max-0.1.0-beta.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "VICE PETdisk MAX 0.1.0-beta.2 (experimental sequential writes)" --prerelease --notes-file RELEASE-PETDISK-MAX-0.1.0-beta.2.md VICE-PETdisk-MAX-win64.zip VICE-PETdisk-MAX-win64.zip.sha256

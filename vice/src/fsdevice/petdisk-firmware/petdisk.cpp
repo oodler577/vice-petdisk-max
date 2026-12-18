@@ -1375,7 +1375,8 @@ void PETdisk::loop()
         _currentState = IDLE;
     }
 
-    if ((rdchar == UNLISTEN) || (rdchar == UNTALK && _ieee->atn_is_low()))
+    // IEEE command bytes only select bus operations with ATN asserted.
+    if ((rdchar == UNLISTEN || rdchar == UNTALK) && _ieee->atn_is_low())
     {
         openFileInfo* of = getFileInfoForAddress(_secondaryAddress);
         if (of != NULL && of->_command == true)

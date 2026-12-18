@@ -3,6 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 import subprocess
+import base64
 import sys
 import threading
 
@@ -11,6 +12,15 @@ observed = []
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_): pass
+
+    def do_PUT(self):
+        q = parse_qs(urlsplit(self.path).query)
+        raw = base64.b64decode(self.rfile.read(int(self.headers["Content-Length"])), validate=True)
+        observed.append((q, raw))
+        status = 403 if q.get("f") == ["DENIED.SEQ"] else 200
+        self.send_response(status)
+        self.send_header("Content-Length","0")
+        self.end_headers()
 
     def do_GET(self):
         q = parse_qs(urlsplit(self.path).query)
@@ -58,4 +68,18 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         r = run(name)
         assert r.returncode == 1 and not r.stdout, (name, r.stderr)
     print("PASS: original firmware directory/paging, exact PRG blocks, escaped filename, missing and truncated responses, bounded names")
+    for n in (1, 512, 1305):
+        observed.clear()
+        data = bytes((i * 19) % 256 for i in range(n))
+        r = subprocess.run([sys.argv[1], endpoint, "SCRATCH", "write"],
+                           input=data, capture_output=True, timeout=15)
+        assert r.returncode == 0, (n, r.stderr, observed)
+        assert b"".join(body for q,body in observed) == data, (n, observed)
+        assert [q for q,body in observed] == [
+            {"f":["SCRATCH.SEQ"], "n":["1"], "b64":["1"]},
+            *[{"f":["SCRATCH.SEQ"], "b64":["1"]} for _ in range((n-1)//512)]]
+    observed.clear()
+    r = subprocess.run([sys.argv[1], endpoint, "DENIED", "write"], input=b"denied", capture_output=True, timeout=15)
+    assert r.returncode == 1 and len(observed) == 1, (r.stderr, observed)
+    print("PASS: native firmware sequential OPEN/PRINT/CLOSE, exact Base64 PUTs, 512-byte boundaries, failed PUT")
     server.shutdown()

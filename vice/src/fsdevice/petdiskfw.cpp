@@ -222,10 +222,57 @@ uint8_t *EspHttp::getRange(const char *host, int port, const char *url,
     }
     return p;
 }
-bool EspHttp::postBlock(char *, int, char *, char *, uint8_t *, uint16_t *, int)
+bool EspHttp::postBlock(char *host, int port, char *url, char *params,
+                        uint8_t *buffer, uint16_t *, int numBytes)
 {
-    bus.failed = true; // absolutely no writes in this backend
-    return false;
+    // Match the pinned ESP32 implementation: PUT, base64 body, b64=1.
+    if (bus.failed || numBytes < 1 || numBytes > 512 || ++bus.requests > 256) {
+        bus.failed = true;
+        return false;
+    }
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const uint8_t *data = reinterpret_cast<const uint8_t *>(reinterpret_cast<urlInfo *>(buffer)->blockData);
+    char encoded[685], address_string[320];
+    size_t pos = 0;
+    for (int i = 0; i < numBytes; i += 3) {
+        unsigned a = data[i], b = i + 1 < numBytes ? data[i+1] : 0,
+                 c = i + 2 < numBytes ? data[i+2] : 0;
+        encoded[pos++] = alphabet[a >> 2];
+        encoded[pos++] = alphabet[((a & 3) << 4) | (b >> 4)];
+        encoded[pos++] = i + 1 < numBytes ? alphabet[((b & 15) << 2) | (c >> 6)] : '=';
+        encoded[pos++] = i + 2 < numBytes ? alphabet[c & 63] : '=';
+    }
+    int n = snprintf(address_string, sizeof(address_string), "http://%s:%d%s%s&b64=1",
+                     host, port, url, params);
+    if (n < 0 || (size_t)n >= sizeof(address_string)) {
+        bus.failed = true; return false;
+    }
+    Reply r = {};
+    CURL *curl = curl_easy_init();
+    if (!curl) { bus.failed = true; return false; }
+    curl_easy_setopt(curl, CURLOPT_URL, address_string);
+    curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_0);
+#if LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http");
+#else
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, (long)CURLPROTO_HTTP);
+#endif
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, encoded);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)pos);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 3000L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 8000L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &r);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "VICE-PETdisk-Firmware/2479b4c");
+    CURLcode result = curl_easy_perform(curl);
+    long status = 0;
+    if (result == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    curl_easy_cleanup(curl);
+    log_message(LOG_DEFAULT, "PETdisk firmware PUT -> %ld (%d bytes)", status, numBytes);
+    if (result != CURLE_OK || status != 200) bus.failed = true;
+    return !bus.failed;
 }
 } // namespace bitfixer
 
@@ -237,8 +284,9 @@ extern "C" int petdiskfw_parse_config_line(const char *line, char *key, char *va
     return parseCSVLine(line, key, value) ? 0 : -1;
 }
 
-extern "C" int petdiskfw_load(unsigned int unit, const char *endpoint, const char *name,
-                               const uint8_t **data, size_t *size)
+static int transfer(unsigned int unit, const char *endpoint, const char *name,
+                    const uint8_t **data, size_t *size, const uint8_t *input,
+                    size_t input_size, unsigned int sec)
 {
     *data = nullptr;
     *size = 0;
@@ -253,6 +301,9 @@ extern "C" int petdiskfw_load(unsigned int unit, const char *endpoint, const cha
     }
     if (escaped_length >= 43) return -1;
     if (name[0] == '$' && strcmp(name, "$")) return -1; // no CD/mount yet
+    if (input && (sec < 2 || sec > 14 || !input_size || input_size > output_limit ||
+                  strlen(name) > 15 || strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != strlen(name)))
+        return -1;
     CURLU *url = curl_url();
     if (!url) return -1;
     char *scheme = nullptr, *host = nullptr, *path = nullptr, *port_s = nullptr,
@@ -277,6 +328,28 @@ extern "C" int petdiskfw_load(unsigned int unit, const char *endpoint, const cha
         source.initWithParams(&http, _buffer, &_bufferSize);
         source.setUrlData(host, (int)strlen(host), atoi(port_s), path, (int)strlen(path));
         disk.hostInit(&source, &d64, &ieee, (uint8_t)unit);
+        if (input) {
+            // Whole sequential channel transaction, from OPEN through CLOSE.
+            // Only the hardware adapters are synthetic; the firmware performs
+            // filename parsing, buffering and the actual PUT query construction.
+            char filename[21];
+            snprintf(filename, sizeof(filename), "%s,S,W", name);
+            size_t len = strlen(filename);
+            address((uint8_t)unit, LISTEN);
+            feed(disk, (uint8_t)(0xf0 | sec), true, false);
+            for (size_t i = 0; i < len; ++i) feed(disk, filename[i], false, i+1 == len);
+            feed(disk, UNLISTEN, true, false);
+            address((uint8_t)unit, LISTEN);
+            feed(disk, (uint8_t)(0x60 | sec), true, false);
+            for (size_t i = 0; i < input_size && !bus.failed; ++i)
+                feed(disk, input[i], false, i+1 == input_size);
+            if (!bus.failed) {
+                feed(disk, UNLISTEN, true, false);
+                address((uint8_t)unit, LISTEN);
+                feed(disk, (uint8_t)(0xe0 | sec), true, false);
+            }
+            if (!bus.failed && bus.requests) *data = bus.bytes;
+        } else {
         address((uint8_t)unit, LISTEN);
         feed(disk, PET_LOAD_FNAME_ADDR, true, false);
         size_t len = strlen(name);
@@ -288,12 +361,27 @@ extern "C" int petdiskfw_load(unsigned int unit, const char *endpoint, const cha
             *data = bus.bytes;
             *size = bus.size;
         }
+        }
     }
     curl_free(scheme); curl_free(host); curl_free(path); curl_free(port_s); curl_free(query);
     curl_url_cleanup(url);
     return *data ? 0 : -1;
 }
+extern "C" int petdiskfw_load(unsigned int unit, const char *endpoint, const char *name,
+                               const uint8_t **data, size_t *size)
+{
+    return transfer(unit, endpoint, name, data, size, nullptr, 0, 0);
+}
+extern "C" int petdiskfw_write(unsigned int unit, const char *endpoint, const char *name,
+                                const uint8_t *input, size_t size, unsigned int sec)
+{
+    const uint8_t *dummy;
+    size_t unused;
+    if (!input) return -1;
+    return transfer(unit, endpoint, name, &dummy, &unused, input, size, sec);
+}
 #else
+extern "C" int petdiskfw_write(unsigned int, const char *, const char *, const uint8_t *, size_t, unsigned int) { return -1; }
 extern "C" int petdiskfw_parse_config_line(const char *, char *, char *) { return -1; }
 extern "C" int petdiskfw_load(unsigned int, const char *, const char *, const uint8_t **, size_t *) { return -1; }
 #endif

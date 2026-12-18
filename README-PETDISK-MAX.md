@@ -81,7 +81,7 @@ firmware-backed build is distributed under GPLv3-compatible terms.
 
 ## Scope and constraints
 
-The firmware backend is opt-in, plain HTTP only, read-only LOAD ($ and
+The firmware backend is opt-in and plain HTTP only. The standard launcher is read-only LOAD ($ and
 standalone PRGs). It currently supports network devices 8–11, names up
 to 16 characters subject to the pinned firmware's escaped-name buffer,
 host/path values up to 63 characters in PETDISK.CFG, at most 250
@@ -123,3 +123,18 @@ Live tests on DC VM Linux xpet used the actual PET 4032 ROMs:
 Windows target build and user runtime verification are distinct. Physical
 PET hardware is not verified; do not describe these results as a hardware
 test. The independent protocol-only bridge is retained for emergencies.
+
+## Experimental sequential writes (beta.2)
+
+The default remains read-only. With a firmware network device configured,
+-petdiskmaxwrite9 explicitly enables sequential writes on unit 9 (similarly
+for units 8, 10, and 11). Only secondary addresses 2–14 and simple names
+with ,S,W or ,W are accepted. OPEN/PRINT#/CLOSE is buffered to a bounded
+64 KiB host transaction and fed through the original firmware with 512-byte
+base64 PUT blocks. A failed HTTP response stops subsequent PUTs. General SAVE,
+command-channel writes and SD writes remain unsupported. Use
+PETSGI-SANTA-WRITE.bat and PETDISK-WRITE.CFG for the writable PET Santa demo;
+the older launchers and endpoints remain unchanged.
+
+The Linux BASIC ROM test and HTTP fixture verified the native request path.
+Physical PETdisk MAX and interactive Windows acceptance are separate.
