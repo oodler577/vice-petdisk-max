@@ -4,6 +4,8 @@
 #include "types.h"
 struct vdrive_s;
 int petdiskmax_configure(const char *url, void *unit);
+int petdiskmax_fw_configure(const char *url, void *unit);
+int petdiskmax_config_file(const char *path, void *unused);
 int petdiskmax_enabled(unsigned int unit);
 int petdiskmax_open(struct vdrive_s *, const uint8_t *, unsigned int, unsigned int);
 int petdiskmax_read(struct vdrive_s *, uint8_t *, unsigned int);

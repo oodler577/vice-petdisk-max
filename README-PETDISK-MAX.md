@@ -1,17 +1,24 @@
 # VICE PETdisk MAX experiment
 
-This branch extends the VICE PET emulator, without modifying its Commodore ROMs.
-The initial **protocol-only bridge** is a read-only VICE virtual IEEE-488 device
-that independently implements the PETdisk MAX HTTP protocol. It does **not**
-execute the PETdisk MAX firmware.
+This branch adds two opt-in network disk backends to the VICE PET emulator.
+It does not modify Commodore ROMs or PETSGI's CGI interface.
 
-## Windows
+## Windows — start here
 
-Download the portable x64 ZIP from this branch's successful GitHub Actions
-builds. Extract the entire ZIP, then double-click PET4032.bat for a normal PET,
-PETSGI.bat for the demonstration, or BITFIXER.bat for the original reference server.
+Download the portable x64 ZIP from a successful
+[PET Windows x64 CI run](https://github.com/oodler577/vice-petdisk-max/actions).
+Extract the entire archive to a writable folder.
 
-The demonstration uses device 10. At the BASIC prompt (on a 4032):
+| Launcher | What runs |
+| --- | --- |
+| PET4032.bat | Ordinary PET 4032, no network disk |
+| PETSGI-FIRMWARE.bat | Original PETdisk MAX v2 firmware logic, PETSGI network disk from PETDISK.CFG |
+| BITFIXER-FIRMWARE.bat | Same firmware, original Bitfixer reference server |
+| PETSGI.bat | Standalone protocol compatibility bridge (conference fallback) |
+| BITFIXER.bat | Standalone bridge, original Bitfixer reference server |
+
+The firmware launchers are present only in builds containing the firmware
+backend. Double-click PETSGI-FIRMWARE.bat. At the BASIC prompt use:
 
     LOAD"$",10
     LIST
@@ -22,31 +29,97 @@ The demonstration uses device 10. At the BASIC prompt (on a 4032):
     LOAD"PCCDEMO",10
     RUN
 
-The default PETSGI server is
-http://89.40.31.51/cgi-bin/pet40/petdisk-max/conference.cgi .
-Use a different endpoint by starting xpet.exe with:
+Use extensionless names, just like the original firmware. The directory
+displays PETDISK MAX V2.0 and BUILD 2479B4C.
 
-    xpet.exe -default -model 4032 -petdiskmax10 http://bitfixer.com/pd/petdisk.php
+The bundled PETDISK.CFG is the normal host/path syntax:
 
-The bridge accepts devices 8–11; the other drives keep their normal behavior.
-It requests directory pages, a decimal file length, and exclusive-end 512-byte
-HTTP ranges. Host limit 64 KiB per file (the 4032's BASIC RAM is much smaller).
-No SAVE, writable command channel, D64 mounting, or physical-device timing is
-implemented in this bridge. HTTPS URLs may be accepted by the host libcurl but
-have not been tested. Windows runtime verification is pending.
+    10,89.40.31.51/cgi-bin/pet40/petdisk-max/conference.cgi
 
-## Evidence
+The host configuration loader accepts firmware CSV syntax including quoted
+values and CRLF line endings. It ignores SSID/password and SD0/SD1 entries
+rather than logging credentials or emulating the physical SD card.
+It maps network drives 8–11 using the computer's own network.
+Do not include http:// in the configuration values.
 
-Linux xpet was built on the DC VM and the running PET successfully fetched and
-executed HELLO from the deployed Perl CGI. The directory, NOW, PCCDEMO, and
-original Bitfixer HELLO requests returned HTTP 200 in separate emulator runs.
-The PCCDEMO response crossed two 512-byte block boundaries.
+Direct command line, for example:
 
-## Firmware-backed work
+    xpet.exe -default -model 4032 -directory "." -petdiskmaxcfg PETDISK.CFG
+    xpet.exe -default -model 4032 -directory "." -petdiskmaxfw10 http://bitfixer.com/pd/petdisk.php
 
-The user's physical PETdisk MAX is V2.0 (original ESP32), reported firmware
-commit 2479b4c96d26d568a28625613cfa2bce30139895.
-The next separate backend will reuse the original firmware source from
-https://github.com/bitfixer/petdisk-max at that revision, with host-only
-hardware adapters. That is not the same thing as running the original ESP32
-binary or reproducing electrical timing. No hardware verification is claimed.
+The older independent HTTP bridge remains selectable via -petdiskmax10.
+Each backend also supports unit options ending in 8, 9, and 11.
+
+## What is original firmware?
+
+The user's reported physical PETdisk MAX is V2.0 (original ESP32), firmware
+commit 2479b4c96d26d568a28625613cfa2bce30139895, original project:
+https://github.com/bitfixer/petdisk-max .
+
+The pinned GPLv3 firmware sources were imported in a separate, pristine
+commit. The host port compiles the original PETdisk::loop() command state
+machine, filename processing, directory generation, NetworkDataSource
+and Settings. VICE's virtual disk adapter feeds synthetic LISTEN, LOAD,
+UNLISTEN, TALK and READ transactions with ATN/EOI markers to that code.
+The original firmware returns its own directory and file bytes to VICE.
+Configuration uses the firmware's CSV line parser with bounded buffers.
+
+See vice/src/fsdevice/petdisk-firmware/UPSTREAM.txt, LICENSE and git history.
+
+Host replacements: the ESP32 GPIO/IEEE electrical handshake is a byte-level
+adapter, Wi-Fi and HTTP hardware are replaced with host libcurl, EEPROM
+reads use in-memory values, and ESP32 startup, firmware flashing, FAT32
+and SD-card hardware are not run. This is a **native firmware-source port**,
+not a virtual ESP32 running an unmodified firmware binary.
+
+The host port bounds filename, endpoint, response, page and total transfer
+sizes, validates exact exclusive-end file ranges, and corrects the pinned
+firmware's last-block +1 and failed-range handling. A const-correctness
+fix allows host C++ compilation. A dormant D64 filename copy is bounded
+to its 16-byte field. Original license notices are retained; the combined
+firmware-backed build is distributed under GPLv3-compatible terms.
+
+## Scope and constraints
+
+The firmware backend is opt-in, plain HTTP only, read-only LOAD ($ and
+standalone PRGs). It currently supports network devices 8–11, names up
+to 16 characters subject to the pinned firmware's escaped-name buffer,
+host/path values up to 63 characters in PETDISK.CFG, at most 250
+directory entries, and a host limit of 64 KiB per file. The PET 4032 has
+only 31,743 bytes free at BASIC startup. No support is claimed for OPEN,
+SAVE, remote D64 mounting, subdirectory operations, SD images, or
+physical IEEE timing. Host firmware state is initialized per LOAD.
+
+The older independent compatibility bridge also uses a 64 KiB host cap
+and supports HTTP(S) using host libcurl; HTTPS remains untested and is not
+evidence that the physical firmware supports encrypted transport.
+
+## Reproducible tests
+
+Linux build (from vice/; install normal VICE SDL2 dependencies, libcurl,
+xa65, bison, flex, automake, texinfo):
+
+    ./autogen.sh
+    ./configure --enable-sdl2ui --disable-arch --disable-pdf-docs --with-libcurl --without-pulse --without-alsa
+    make -C src -j4 xpet-program
+
+From repository root, after compilation:
+
+    c++ -std=c++11 -Ivice/src/fsdevice ci/petdisk-fw-probe.cpp vice/src/fsdevice/libfsdevice.a -lcurl -o /tmp/petdisk-fw-probe
+    python3 ci/test-petdisk-firmware.py /tmp/petdisk-fw-probe
+
+The local fixture asserts directory paging and the original header/build ID,
+exact byte-for-byte 1,305-byte PRG delivery over three requested ranges,
+escaped spaces, missing files, truncated range responses and bounded names.
+Windows CI also runs this test against the Windows-built firmware object.
+
+Live tests on DC VM Linux xpet used the actual PET 4032 ROMs:
+- PETSGI directory LIST with original V2.0 header and build identifier
+- HELLO (showed HELLO FROM PETSGI! and GENERATED BY PERL)
+- PCCDEMO, three ranges, executed the menu
+- Bitfixer's HELLO, using the public reference server
+- PETDISK.CFG network mapping and NOW timestamp
+
+Windows target build and user runtime verification are distinct. Physical
+PET hardware is not verified; do not describe these results as a hardware
+test. The independent protocol-only bridge is retained for emergencies.

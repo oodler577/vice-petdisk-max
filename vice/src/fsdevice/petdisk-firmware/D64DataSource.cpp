@@ -541,7 +541,7 @@ CBMFile_Entry* D64DataSource::cbmGetNextFileEntry()
 
 uint8_t* D64DataSource::cbmCopyString(uint8_t* dest, const uint8_t* source)
 {
-    for (int c = 0; c < 17; c++)
+    for (int c = 0; c < 16; c++)
     {
         if (source[c] == 0 || source[c] == 160 || source[c] == '.')
         {

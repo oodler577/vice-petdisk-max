@@ -1,7 +1,9 @@
 #ifndef __hardware_h__
 #define __hardware_h__
 
-#ifdef ISAVR
+#ifdef PETDISK_HOST
+#include "hardware_host.h"
+#elif defined(ISAVR)
 #include "hardware_avr.h"
 #else
 #include "hardware_esp32.h"

@@ -28,6 +28,14 @@ printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" xpet.exe -default -model 4032 -d
 printf 'Extract the entire ZIP. Double-click PET4032.bat to boot a 4032.\nSource: https://github.com/oodler577/vice-petdisk-max/tree/%s\n' "$(git rev-parse HEAD)" > "$out/README.txt"
 if [[ -f README-PETDISK-MAX.md ]]; then
     cp README-PETDISK-MAX.md "$out/"
+    if [[ -f vice/src/fsdevice/petdisk-firmware/UPSTREAM.txt ]]; then
+        mkdir -p "$out/petdisk-firmware"
+        printf '10,89.40.31.51/cgi-bin/pet40/petdisk-max/conference.cgi\r\n' > "$out/PETDISK.CFG"
+        cp vice/src/fsdevice/petdisk-firmware/{LICENSE,UPSTREAM.txt} "$out/petdisk-firmware/"
+        printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" xpet.exe -default -model 4032 -directory "." -logfile PETSGI-FIRMWARE.log -petdiskmaxcfg PETDISK.CFG\r\n' > "$out/PETSGI-FIRMWARE.bat"
+        printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" xpet.exe -default -model 4032 -directory "." -logfile BITFIXER-FIRMWARE.log -petdiskmaxfw10 http://bitfixer.com/pd/petdisk.php\r\n' > "$out/BITFIXER-FIRMWARE.bat"
+    fi
+
     printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" xpet.exe -default -model 4032 -directory "." -petdiskmax10 http://89.40.31.51/cgi-bin/pet40/petdisk-max/conference.cgi\r\n' > "$out/PETSGI.bat"
     printf '@echo off\r\ncd /d "%%~dp0"\r\nstart "" xpet.exe -default -model 4032 -directory "." -petdiskmax10 http://bitfixer.com/pd/petdisk.php\r\n' > "$out/BITFIXER.bat"
 fi

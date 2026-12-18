@@ -3,7 +3,9 @@
 #include <ctype.h>
 #include <string.h>
 #include <stdint.h>
+#ifndef PETDISK_HOST
 #include <driver/uart.h>
+#endif
 #include "EspConn.h"
 #include "EspHttp.h"
 #include "IEEE488.h"
@@ -13,6 +15,7 @@
 #include "helpers.h"
 #include "hardware.h"
 #include "githash.h"
+#ifndef PETDISK_HOST
 #include "FAT32.h"
 #include "console.h"
 
@@ -20,10 +23,13 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "driver/gpio.h"
+#endif
 
 //#define TESTING 1
 
+#ifndef PETDISK_HOST
 static const char* TAG = "PD";
+#endif
 
 // global memory buffer
 uint8_t _buffer[1024];
@@ -91,6 +97,7 @@ void blink_led(int count, int ms_on, int ms_off)
     }
 }
 
+#ifndef PETDISK_HOST
 bool checkForDisable(char* buffer, bitfixer::FAT32* fat32)
 {
     if (!fat32->init())
@@ -169,6 +176,7 @@ void sd_test(DataSource* dataSource)
     log_i("init");
 }
 
+#endif
 #define MIN_DEVICE_ID 8
 #define MAX_DEVICE_ID 16
 
@@ -249,6 +257,9 @@ public:
     }
     ~PETdisk() {}
 
+    #ifdef PETDISK_HOST
+    void hostInit(DataSource* ds, D64DataSource* d64, bitfixer::IEEE488* ieee, uint8_t unit);
+    #else
     void init(
         bitfixer::FAT32* fat32,
         D64DataSource* d64,
@@ -258,10 +269,13 @@ public:
         bitfixer::EspHttp* espHttp, 
         bitfixer::NetworkDataSource** nds_array,
         bitfixer::IEEE488* ieee);
+    #endif
     void setDataSource(uint8_t id, DataSource* dataSource);
     DataSource* getDataSource(uint8_t id);
 
+#ifndef PETDISK_HOST
     bool readConfigFile(bitfixer::FAT32* fat32, uint8_t* buffer);
+#endif
     void printConfig(struct pd_config* pdcfg);
     void loop();
 
@@ -272,7 +286,9 @@ private:
     bitfixer::EspConn* _espConn;
     bitfixer::EspHttp* _espHttp;
     bitfixer::IEEE488* _ieee;
+#ifndef PETDISK_HOST
     bitfixer::FAT32* _fat32;
+#endif
     D64DataSource* _d64;
 
     openFileInfo _openFileInformation[14];
@@ -309,6 +325,37 @@ private:
     bool getDirectoryEntry();
 };
 
+static bool parseCSVLine(const char* line, char* key, char* value) {
+    const char* separator = strchr(line, ',');
+    if (!separator) {
+        return false;
+    }
+
+    int keylen = separator-line;
+    memcpy(key, line, keylen);
+    key[keylen] = 0;
+
+    separator++;
+    if (*separator == '"') {
+        separator++;
+    }
+
+    const char* lineend = separator;
+    // skip until end of line
+    while (*lineend != 0 && *lineend != '\r' && *lineend != '\n') {
+        lineend++;
+    }
+
+    int valuelen = lineend-separator;
+    memcpy(value, separator, valuelen);
+    if (valuelen > 0 && value[valuelen-1] == '"') {
+        valuelen--;
+    }
+    value[valuelen] = 0;
+    return true;
+}
+
+#ifndef PETDISK_HOST
 bool petdisk_config_valid(struct pd_config* cfg) {
     // first check if any device has been set
     // at least one device should be set to a value other than DEVICE_NONE
@@ -523,36 +570,6 @@ bool PETdisk::configChanged(struct pd_config* pdcfg)
     return false;
 }
 
-static bool parseCSVLine(const char* line, char* key, char* value) {
-    char* separator = strchr(line, ',');
-    if (!separator) {
-        return false;
-    }
-
-    int keylen = separator-line;
-    memcpy(key, line, keylen);
-    key[keylen] = 0;
-
-    separator++;
-    if (*separator == '"') {
-        separator++;
-    }
-
-    char* lineend = separator;
-    // skip until end of line
-    while (*lineend != 0 && *lineend != '\r' && *lineend != '\n') {
-        lineend++;
-    }
-
-    int valuelen = lineend-separator;
-    memcpy(value, separator, valuelen);
-    if (value[valuelen-1] == '"') {
-        valuelen--;
-    }
-    value[valuelen] = 0;
-    return true;
-}
-
 bool PETdisk::readConfigFile(bitfixer::FAT32* fat32, uint8_t* buffer)
 {
     // check for config file
@@ -671,6 +688,26 @@ bool PETdisk::readConfigFile(bitfixer::FAT32* fat32, uint8_t* buffer)
     return true;
 }
 
+#else
+// Host power-on adapter: the device's boot/SD/WiFi setup is not simulated.
+// The actual disk state machine below remains the original implementation.
+void PETdisk::hostInit(DataSource* ds, D64DataSource* d64, bitfixer::IEEE488* ieee, uint8_t unit)
+{
+    _d64 = d64;
+    _ieee = ieee;
+    _dataSource = 0;
+    progname = (uint8_t*)&_buffer[1024-FILENAME_MAX_LENGTH];
+    memset(progname, 0, FILENAME_MAX_LENGTH);
+    _filenamePosition = _fileNotFound = _bytesToSend = 0;
+    _currentState = IDLE;
+    _bufferFileIndex = -1;
+    _secondaryAddress = 0;
+    for (int i = 2; i < 16; i++) resetFileInformation(i);
+    setDataSource(unit, ds);
+    ds->init();
+    _ieee->unlisten();
+}
+#endif
 void PETdisk::setDataSource(uint8_t id, DataSource* dataSource)
 {
     if (id >= MIN_DEVICE_ID && id <= MAX_DEVICE_ID)
@@ -1039,7 +1076,7 @@ bool PETdisk::openFile(uint8_t* fileName)
     }
 
     // if attempting to read PRG file, also check without extension
-    char* extPos = strstr((const char*)fileName, ".PRG");
+    char* extPos = strstr((char*)fileName, ".PRG");
     if (!extPos)
     {
         // already no extension
@@ -1507,6 +1544,9 @@ void PETdisk::loop()
                         _bytesToSend = _dataSource->getNextFileBlock();
                     }
 
+#ifdef PETDISK_HOST
+                    if (_bytesToSend <= 0) return;
+#endif
                     if (_dataSource->isLastBlock())
                     {
                         done_sending = 1;
@@ -1752,6 +1792,7 @@ bool PETdisk::processCommand(uint8_t* command)
     return false;
 }
 
+#ifndef PETDISK_HOST
 bSPI _spi;
 SD _sd;
 bitfixer::FAT32 _fat32;
@@ -1870,3 +1911,4 @@ extern "C" void app_main() {
     xTaskCreatePinnedToCore(loopTask, "loopTask", 4096, NULL, 20, &loopTaskHandle, 0);
     setup_atn_interrupt();
 }
+#endif // PETDISK_HOST

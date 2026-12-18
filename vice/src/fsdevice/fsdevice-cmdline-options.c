@@ -172,6 +172,21 @@ static const cmdline_option_t petdiskmax_options[] = {
     { "-petdiskmax11", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
       petdiskmax_configure, (void *)11, NULL, NULL,
       "<URL>", "Enable read-only PETdisk MAX HTTP drive #11" },
+    { "-petdiskmaxfw8", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_fw_configure, (void *)8, NULL, NULL,
+      "<URL>", "PETdisk MAX V2 pinned firmware HTTP LOAD device #8" },
+    { "-petdiskmaxfw9", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_fw_configure, (void *)9, NULL, NULL,
+      "<URL>", "PETdisk MAX V2 pinned firmware HTTP LOAD device #9" },
+    { "-petdiskmaxfw10", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_fw_configure, (void *)10, NULL, NULL,
+      "<URL>", "PETdisk MAX V2 pinned firmware HTTP LOAD device #10" },
+    { "-petdiskmaxfw11", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_fw_configure, (void *)11, NULL, NULL,
+      "<URL>", "PETdisk MAX V2 pinned firmware HTTP LOAD device #11" },
+    { "-petdiskmaxcfg", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_config_file, NULL, NULL, NULL,
+      "<FILE>", "Use PETDISK.CFG network mappings with the V2 firmware backend" },
     CMDLINE_LIST_END
 };
 

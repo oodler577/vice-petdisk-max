@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "petdiskmax.h"
+#include "petdiskfw.h"
 #include "cbmdos.h"
 #include "fsdevice.h"
 #include "fsdevicetypes.h"
@@ -30,6 +31,7 @@ typedef struct {
 } netbuf_t;
 
 static char *endpoints[4];
+static int firmware_mode[4];
 static int curl_started;
 static netbuf_t channels[4][16];
 
@@ -280,8 +282,61 @@ int petdiskmax_configure(const char *url, void *param)
     }
     lib_free(endpoints[unit - 8]);
     endpoints[unit - 8] = lib_strdup(url);
+    firmware_mode[unit - 8] = 0;
     log_message(LOG_DEFAULT, "PETdisk MAX: enabled unit %u (read only)", unit);
     return 0;
+}
+
+int petdiskmax_fw_configure(const char *url, void *param)
+{
+    unsigned int unit = vice_ptr_to_uint(param);
+    if (!url || strncmp(url, "http://", 7) || strchr(url, '?')) {
+        log_error(LOG_DEFAULT, "PETdisk firmware 2479b4c: expected plain HTTP URL without query");
+        return -1;
+    }
+    if (petdiskmax_configure(url, param)) return -1;
+    firmware_mode[unit - 8] = 1;
+    log_message(LOG_DEFAULT, "PETdisk MAX: unit %u uses original 2479b4c firmware state machine", unit);
+    return 0;
+}
+
+int petdiskmax_config_file(const char *path, void *unused)
+{
+    FILE *fp = fopen(path, "rb");
+    char line[512], key[512], value[512], urls[4][72] = {{0}};
+    unsigned int i, count = 0;
+    int result = -1;
+    (void)unused;
+    if (!fp) {
+        log_error(LOG_DEFAULT, "Cannot read PETDISK.CFG");
+        return -1;
+    }
+    while (fgets(line, sizeof(line), fp)) {
+        char *end;
+        unsigned long unit;
+        if (strlen(line) == sizeof(line) - 1) goto done;
+        if (line[0] == '\r' || line[0] == '\n') continue;
+        if (petdiskfw_parse_config_line(line, key, value)) goto done;
+        // Never log or use Wi-Fi credentials on the host.
+        if (!strcmp(key, "ssid") || !strcmp(key, "SSID") ||
+            !strcmp(key, "password") || !strcmp(key, "PASSWORD")) continue;
+        unit = strtoul(key, &end, 10);
+        if (*end || unit < 8 || unit > 11) goto done;
+        if (!strcmp(value, "SD0") || !strcmp(value, "SD1")) continue;
+        if (!*value || strlen(value) > 63 || strstr(value, "://") ||
+            !strchr(value, '/') || urls[unit - 8][0]) goto done;
+        snprintf(urls[unit - 8], sizeof(urls[unit - 8]), "http://%s", value);
+        count++;
+    }
+    if (ferror(fp) || !count) goto done;
+    for (i = 0; i < 4; i++) {
+        if (urls[i][0] && petdiskmax_fw_configure(urls[i], (void *)(uintptr_t)(i + 8))) goto done;
+    }
+    result = 0;
+done:
+    fclose(fp);
+    if (result) log_error(LOG_DEFAULT, "Invalid PETDISK.CFG: expected network units 8-11 and host/path values");
+    return result;
 }
 
 int petdiskmax_enabled(unsigned int unit)
@@ -319,7 +374,12 @@ int petdiskmax_open(vdrive_t *v, const uint8_t *name, unsigned int length, unsig
         }
     }
     ascii[length] = 0;
-    if (strcmp(ascii, "$") == 0 || strcmp(ascii, "$0") == 0) {
+    if (firmware_mode[v->unit - 8]) {
+        const uint8_t *bytes = NULL;
+        size_t size = 0;
+        rc = sec != 0 ? -1 : petdiskfw_load(v->unit, endpoints[v->unit - 8], ascii, &bytes, &size);
+        if (!rc) rc = append(b, bytes, size, NET_LIMIT);
+    } else if (strcmp(ascii, "$") == 0 || strcmp(ascii, "$0") == 0) {
         rc = directory(v->unit, b);
     } else {
         char *p = ascii;
@@ -382,6 +442,8 @@ void petdiskmax_shutdown(void)
 }
 #else
 int petdiskmax_configure(const char *url, void *unit) { (void)url; (void)unit; return -1; }
+int petdiskmax_fw_configure(const char *url, void *unit) { (void)url; (void)unit; return -1; }
+int petdiskmax_config_file(const char *path, void *unused) { (void)path; (void)unused; return -1; }
 int petdiskmax_enabled(unsigned int unit) { (void)unit; return 0; }
 int petdiskmax_open(vdrive_t *v, const uint8_t *n, unsigned int l, unsigned int s) { (void)v; (void)n; (void)l; (void)s; return SERIAL_ERROR; }
 int petdiskmax_read(vdrive_t *v, uint8_t *d, unsigned int s) { (void)v; (void)d; (void)s; return SERIAL_ERROR; }

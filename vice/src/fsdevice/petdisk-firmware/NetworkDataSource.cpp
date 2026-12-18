@@ -6,11 +6,13 @@
 #include <ctype.h>
 #include <inttypes.h>
 
+#ifndef PETDISK_HOST
 #include <sys/socket.h>
 #include <netdb.h>
 #include <arpa/inet.h>
 
 #include "HTTPClient.h"
+#endif
 
 #define TAG "http"
 
@@ -99,7 +101,11 @@ bool NetworkDataSource::openFileForReading(unsigned char* fileName)
         bytesToFetch = _fileSize;
     }
 
+#ifdef PETDISK_HOST
+    if (!fetchBlock(0, bytesToFetch)) return false;
+#else
     fetchBlock(0, bytesToFetch);
+#endif
     _currentBlockByte += bytesToFetch;
 
     return true;
@@ -143,7 +149,11 @@ bool NetworkDataSource::fetchBlock(uint32_t start, uint32_t end)
         _dataBufferSize, 
         &rangeSize);
 
+#ifdef PETDISK_HOST
+     return _blockData && rangeSize == (int)(end - start);
+#else
      return true;
+#endif
 }
 
 uint32_t NetworkDataSource::seek(uint32_t pos)
@@ -168,6 +178,11 @@ uint16_t NetworkDataSource::getNextFileBlock()
     uint32_t start = _currentOutputByte;
     uint32_t end = start + _readBufferSize;
     
+#ifdef PETDISK_HOST
+    // End is exclusive, as specified by the server.
+    if (end > _fileSize) end = _fileSize;
+    if (start >= end || !fetchBlock(start, end)) return 0;
+#else
     // TODO: remove +1 ?
     if (end > _fileSize + 1)
     {
@@ -175,6 +190,7 @@ uint16_t NetworkDataSource::getNextFileBlock()
     }
 
     fetchBlock(start, end);
+#endif
 
     if (_blockData)
     {
