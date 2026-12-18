@@ -21,3 +21,9 @@ physical SD/WiFi/GPIO remain outside this native-source port.
 If Windows CI fails, inspect GitHub job logs; use exact artifact from
 successful job, not a guessed link. Preserve the fallback and baseline
 versions; use explicit git add paths (local VICE build writes many files).
+
+## Windows CI checkpoint
+- Baseline: successful artifact https://github.com/oodler577/vice-petdisk-max/actions/runs/50258691647/artifacts/17210862519 (source 866b80c).
+- Protocol-only fallback: run https://github.com/oodler577/vice-petdisk-max/actions/runs/50259771557 (b350f03).
+- Firmware-backed: run https://github.com/oodler577/vice-petdisk-max/actions/runs/50261977538 (3e6fb43, corrected targeted build). It uses the same Linux-verified source as 0e8a1b3 and stricter tests from 239f73f. Earlier run 50261334279 may lack the clean-build linenoise-ng prerequisite. Clean Linux xpet link, fixture, and live HELLO all passed with the prerequisite.
+- Wiki updated: https://github.com/oodler577/p5-PETSGI/wiki/Conference-Disk
