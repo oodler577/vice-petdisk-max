@@ -46,6 +46,7 @@ jobs:
           ./autogen.sh
           ./configure --enable-sdl2ui --disable-arch --disable-pdf-docs --with-libcurl --without-pulse --without-alsa
           make -C data/common xpet.res
+          make -C src/lib/linenoise-ng -j "$NUMBER_OF_PROCESSORS"
           make -C src -j "$NUMBER_OF_PROCESSORS" xpet-program
       - name: Test pinned firmware against HTTP fixture
         shell: msys2 {0}
