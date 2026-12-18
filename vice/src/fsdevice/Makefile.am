@@ -33,5 +33,7 @@ libfsdevice_a_SOURCES = \
 	fsdevice-write.c \
 	fsdevice-write.h \
 	fsdevice.c \
+	petdiskmax.c \
+	petdiskmax.h \
 	fsdevicetypes.h
 

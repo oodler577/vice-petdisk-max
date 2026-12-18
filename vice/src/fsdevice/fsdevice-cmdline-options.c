@@ -37,6 +37,8 @@
 #include "types.h"
 
 #include "fsdevice-cmdline-options.h"
+#include "machine.h"
+#include "petdiskmax.h"
 
 
 static int cmdline_fsdirectory(const char *param, void *extra_param)
@@ -156,7 +158,27 @@ static const cmdline_option_t cmdline_options[] =
     CMDLINE_LIST_END
 };
 
+
+static const cmdline_option_t petdiskmax_options[] = {
+    { "-petdiskmax8", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_configure, (void *)8, NULL, NULL,
+      "<URL>", "Enable read-only PETdisk MAX HTTP drive #8" },
+    { "-petdiskmax9", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_configure, (void *)9, NULL, NULL,
+      "<URL>", "Enable read-only PETdisk MAX HTTP drive #9" },
+    { "-petdiskmax10", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_configure, (void *)10, NULL, NULL,
+      "<URL>", "Enable read-only PETdisk MAX HTTP drive #10" },
+    { "-petdiskmax11", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      petdiskmax_configure, (void *)11, NULL, NULL,
+      "<URL>", "Enable read-only PETdisk MAX HTTP drive #11" },
+    CMDLINE_LIST_END
+};
+
 int fsdevice_cmdline_options_init(void)
 {
+    if (machine_class == VICE_MACHINE_PET && cmdline_register_options(petdiskmax_options) < 0) {
+        return -1;
+    }
     return cmdline_register_options(cmdline_options);
 }

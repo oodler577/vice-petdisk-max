@@ -56,6 +56,7 @@
 #include "lib.h"
 #include "log.h"
 #include "machine-bus.h"
+#include "petdiskmax.h"
 #include "resources.h"
 #include "tape.h"
 #include "vdrive-command.h"
@@ -186,6 +187,40 @@ int fsdevice_error_get_byte(vdrive_t *vdrive, uint8_t *data)
     return rc;
 }
 
+static int network_open(vdrive_t *v, const uint8_t *name, unsigned int length,
+                        unsigned int secondary, struct cbmdos_cmd_parse_s *parse)
+{
+    return petdiskmax_enabled(v->unit) ? petdiskmax_open(v, name, length, secondary) :
+           fsdevice_open(v, name, length, secondary, parse);
+}
+static int network_read(vdrive_t *v, uint8_t *data, unsigned int secondary)
+{
+    return petdiskmax_enabled(v->unit) ? petdiskmax_read(v, data, secondary) :
+           fsdevice_read(v, data, secondary);
+}
+static int network_write(vdrive_t *v, uint8_t data, unsigned int secondary)
+{
+    return petdiskmax_enabled(v->unit) ? petdiskmax_write(v, data, secondary) :
+           fsdevice_write(v, data, secondary);
+}
+static int network_close(vdrive_t *v, unsigned int secondary)
+{
+    return petdiskmax_enabled(v->unit) ? petdiskmax_close(v, secondary) :
+           fsdevice_close(v, secondary);
+}
+static void network_flush(vdrive_t *v, unsigned int secondary)
+{
+    if (!petdiskmax_enabled(v->unit)) {
+        fsdevice_flush(v, secondary);
+    }
+}
+static void network_listen(vdrive_t *v, unsigned int secondary)
+{
+    if (!petdiskmax_enabled(v->unit)) {
+        fsdevice_listen(v, secondary);
+    }
+}
+
 int fsdevice_attach(unsigned int device, unsigned int drive, const char *name)
 {
     vdrive_t *vdrive;
@@ -194,9 +229,9 @@ int fsdevice_attach(unsigned int device, unsigned int drive, const char *name)
 
     vdrive = file_system_get_vdrive(device);
 
-    if (machine_bus_device_attach(device, name, fsdevice_read, fsdevice_write,
-                                  fsdevice_open, fsdevice_close,
-                                  fsdevice_flush, fsdevice_listen)) {
+    if (machine_bus_device_attach(device, name, network_read, network_write,
+                                  network_open, network_close,
+                                  network_flush, network_listen)) {
         return 1;
     }
 
@@ -231,6 +266,8 @@ void fsdevice_init(void)
 void fsdevice_shutdown(void)
 {
     unsigned int i, j;
+
+    petdiskmax_shutdown();
 
     for (i = 0; i < FSDEVICE_DEVICE_MAX; i++) {
         bufinfo_t *bufinfo;
