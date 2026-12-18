@@ -1,0 +1,39 @@
+name: Publish verified PETdisk MAX beta
+on:
+  push:
+    tags: ['publish-petdisk-max-0.1.0-beta.1']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: VICE-PETdisk-MAX-win64
+          run-id: 50261977538
+          github-token: ${{ github.token }}
+          path: bundle
+      - name: Verify and package the tested build
+        run: |
+          set -euxo pipefail
+          grep -Fx 'commit=3e6fb438affe5edb20cc1ca694b38ff83a324713' bundle/BUILD.txt
+          test -f bundle/xpet.exe
+          test -f bundle/PETSGI-FIRMWARE.bat
+          (cd bundle && sha256sum -c SHA256SUMS.txt)
+          (cd bundle && zip -qr ../VICE-PETdisk-MAX-win64.zip .)
+          sha256sum VICE-PETdisk-MAX-win64.zip > VICE-PETdisk-MAX-win64.zip.sha256
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          gh release create petdisk-max-0.1.0-beta.1 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target 3e6fb438affe5edb20cc1ca694b38ff83a324713 \
+            --title "VICE PETdisk MAX 0.1.0-beta.1 (Windows x64)" \
+            --prerelease \
+            --notes-file RELEASE-PETDISK-MAX-0.1.0-beta.1.md \
+            VICE-PETdisk-MAX-win64.zip VICE-PETdisk-MAX-win64.zip.sha256
