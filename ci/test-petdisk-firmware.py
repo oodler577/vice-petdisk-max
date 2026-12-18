@@ -40,7 +40,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     endpoint = f"http://127.0.0.1:{server.server_port}/petdisk.php"
     def run(name):
-        return subprocess.run([sys.argv[1], endpoint, name], capture_output=True, timeout=15)
+        result = subprocess.run([sys.argv[1], endpoint, name], capture_output=True, timeout=15)
+        assert b"Sanitizer" not in result.stderr and b"runtime error:" not in result.stderr, result.stderr
+        return result
     d = run("$")
     assert d.returncode == 0 and d.stdout[:2] == b"\x01\x04", d.stderr
     for label in (b"PETDISK MAX V2.0", b"BUILD 2479b4c", b"HELLO", b"BIG", b"SPACE NAME"):
@@ -54,6 +56,6 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
             ("0", "512"), ("512", "1024"), ("1024", "1305")]
     for name in ("MISSING", "TRUNCATE", "../bad", "A"*17):
         r = run(name)
-        assert r.returncode != 0 and not r.stdout, name
+        assert r.returncode == 1 and not r.stdout, (name, r.stderr)
     print("PASS: original firmware directory/paging, exact PRG blocks, escaped filename, missing and truncated responses, bounded names")
     server.shutdown()
