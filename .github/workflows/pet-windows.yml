@@ -1,0 +1,49 @@
+name: PET Windows x64
+on:
+  push:
+    branches: [petdisk-max]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            autotools base-devel git flex bison dos2unix subversion zip
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-pkg-config
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-SDL2_image
+            mingw-w64-ucrt-x86_64-curl
+            mingw-w64-ucrt-x86_64-xa65
+            mingw-w64-ucrt-x86_64-icoutils
+            mingw-w64-ucrt-x86_64-libpng
+      - name: Compile
+        shell: msys2 {0}
+        run: |
+          set -euxo pipefail
+          cd vice
+          ./src/buildtools/genvicedate_h.sh
+          ./autogen.sh
+          ./configure --enable-sdl2ui --disable-arch --disable-pdf-docs --with-libcurl --without-pulse --without-alsa
+          make -j "$NUMBER_OF_PROCESSORS"
+      - name: Package
+        shell: msys2 {0}
+        run: bash ci/package-win64.sh
+      - name: Upload portable Windows PET
+        id: upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: VICE-PETdisk-MAX-win64
+          path: dist/VICE-PETdisk-MAX-win64/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Download link
+        shell: bash
+        run: echo "[Portable Windows build](${{steps.upload.outputs.artifact-url}})" >> "$GITHUB_STEP_SUMMARY"
