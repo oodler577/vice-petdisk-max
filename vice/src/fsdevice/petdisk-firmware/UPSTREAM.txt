@@ -1,0 +1,4 @@
+Original project: https://github.com/bitfixer/petdisk-max
+Pinned source: 2479b4c96d26d568a28625613cfa2bce30139895
+Original copyright Michael Hill and contributors; GPLv3.
+Files imported from idf/main. Host modifications are a subsequent commit; preserve attribution.
